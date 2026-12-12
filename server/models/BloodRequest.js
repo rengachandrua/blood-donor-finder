@@ -1,15 +1,14 @@
 const mongoose = require('mongoose');
-
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const { BLOOD_GROUPS, REQUEST_TYPES, REQUEST_STATUSES, URGENCIES } = require('../config/constants');
 
 const bloodRequestSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     recipientId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     bloodGroup: { type: String, required: true, enum: BLOOD_GROUPS },
-    requestType: { type: String, enum: ['Donate', 'Receive'], default: 'Receive' },
-    status: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' },
-    urgency: { type: String, enum: ['high', 'medium', 'low'], default: 'high' },
+    requestType: { type: String, enum: REQUEST_TYPES, default: 'Receive' },
+    status: { type: String, enum: REQUEST_STATUSES, default: 'Pending' },
+    urgency: { type: String, enum: URGENCIES, default: 'high' },
     quantity: { type: Number, default: 1, min: 1, max: 10 },
   },
   { timestamps: true }

@@ -1,6 +1,5 @@
 const mongoose = require('mongoose');
-
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const { BLOOD_GROUPS, DONOR_STATUSES } = require('../config/constants');
 
 const donorSchema = new mongoose.Schema(
   {
@@ -12,7 +11,7 @@ const donorSchema = new mongoose.Schema(
     city: { type: String, required: true, trim: true },
     availability: { type: Boolean, default: true },
     lastDonatedDate: { type: Date, default: null },
-    status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+    status: { type: String, enum: DONOR_STATUSES, default: 'pending' },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

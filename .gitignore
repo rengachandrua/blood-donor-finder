@@ -1,30 +1,48 @@
 # Dependencies
 node_modules/
 
-# Environment variables
+# Environment variables (keep example templates)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # Production builds
 dist/
 build/
 
 # Logs
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
 
-# Temporary and OS files
+# Temporary, cache, and OS files
+tmp/
+temp/
 *.tmp
+*.bak
 .DS_Store
 Thumbs.db
+
+# Playwright temporary artifacts
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+.playwright-mcp/
+
+# AI agent-generated temporary files
+.agents/
+.agent/
+.code0/
 
 # Local editor configuration
 .vscode/
 .idea/
 
-# Private development reports
+# Private development reports & personal guides
 FINAL_REPORT.md
 INTERVIEW_PREP_GUIDE.md
+*_REPORT.md

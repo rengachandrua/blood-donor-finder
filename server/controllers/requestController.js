@@ -1,8 +1,7 @@
 const mongoose = require('mongoose');
 const BloodRequest = require('../models/BloodRequest');
 const Donor = require('../models/Donor');
-
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const { BLOOD_GROUPS, REQUEST_TYPES, REQUEST_STATUSES, URGENCIES } = require('../config/constants');
 
 // Mask private contact fields unless the request has been approved
 const sanitizeRequestContact = (requestDoc, field) => {
@@ -16,9 +15,15 @@ const sanitizeRequestContact = (requestDoc, field) => {
 
 exports.createRequest = async (req, res) => {
   try {
-    const { bloodGroup, requestType = 'Receive', urgency = 'high', quantity = 1, recipientId } = req.body;
+    const {
+      bloodGroup,
+      requestType = 'Receive',
+      urgency = 'high',
+      quantity = 1,
+      recipientId,
+    } = req.body;
 
-    if (!recipientId || !mongoose.Types.ObjectId.isValid(recipientId)) {
+    if (typeof recipientId !== 'string' || !mongoose.Types.ObjectId.isValid(recipientId)) {
       return res.status(400).json({ message: 'A valid recipient donor ID is required.' });
     }
 
@@ -26,13 +31,34 @@ exports.createRequest = async (req, res) => {
       return res.status(400).json({ message: 'You cannot send a blood request to yourself.' });
     }
 
-    if (!bloodGroup || !BLOOD_GROUPS.includes(bloodGroup)) {
+    if (typeof bloodGroup !== 'string' || !BLOOD_GROUPS.includes(bloodGroup)) {
       return res.status(400).json({ message: 'A valid blood group is required.' });
     }
 
-    const approvedDonor = await Donor.findOne({ userId: recipientId, status: 'approved' });
-    if (!approvedDonor) {
+    if (typeof requestType !== 'string' || !REQUEST_TYPES.includes(requestType)) {
+      return res.status(400).json({ message: 'Invalid request type.' });
+    }
+
+    if (typeof urgency !== 'string' || !URGENCIES.includes(urgency)) {
+      return res.status(400).json({ message: 'Invalid urgency level.' });
+    }
+
+    const numericQuantity = Number(quantity);
+    if (!Number.isInteger(numericQuantity) || numericQuantity < 1 || numericQuantity > 10) {
+      return res.status(400).json({ message: 'Quantity must be an integer between 1 and 10.' });
+    }
+
+    const donor = await Donor.findOne({ userId: recipientId });
+    if (!donor || donor.status !== 'approved') {
       return res.status(404).json({ message: 'Verified donor not found.' });
+    }
+
+    if (!donor.isActive || !donor.availability) {
+      return res.status(400).json({ message: 'This donor is currently unavailable.' });
+    }
+
+    if (bloodGroup !== donor.bloodGroup) {
+      return res.status(400).json({ message: 'Requested blood group does not match the selected donor.' });
     }
 
     const existingPending = await BloodRequest.findOne({
@@ -50,13 +76,14 @@ exports.createRequest = async (req, res) => {
       bloodGroup,
       requestType,
       urgency,
-      quantity,
+      quantity: numericQuantity,
     });
     await newRequest.save();
 
     return res.status(201).json({ message: 'Request submitted successfully.', request: newRequest });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Create request error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -69,7 +96,8 @@ exports.getUserRequests = async (req, res) => {
     const sanitized = requests.map((r) => sanitizeRequestContact(r, 'recipientId'));
     return res.status(200).json(sanitized);
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Get user requests error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -81,7 +109,8 @@ exports.getAllRequests = async (req, res) => {
       .sort({ createdAt: -1 });
     return res.status(200).json(requests);
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Get all requests error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -94,7 +123,7 @@ exports.updateRequestStatus = async (req, res) => {
       return res.status(400).json({ message: 'Invalid request ID.' });
     }
 
-    if (!['Pending', 'Approved', 'Rejected'].includes(status)) {
+    if (typeof status !== 'string' || !REQUEST_STATUSES.includes(status)) {
       return res.status(400).json({ message: 'Invalid status value.' });
     }
 
@@ -108,7 +137,8 @@ exports.updateRequestStatus = async (req, res) => {
 
     return res.status(200).json({ message: `Request ${status.toLowerCase()} successfully.`, request });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Update request status error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -121,7 +151,8 @@ exports.getIncomingRequests = async (req, res) => {
     const sanitized = requests.map((r) => sanitizeRequestContact(r, 'userId'));
     return res.status(200).json(sanitized);
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Get incoming requests error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -134,7 +165,7 @@ exports.respondToP2PRequest = async (req, res) => {
       return res.status(400).json({ message: 'Invalid request ID.' });
     }
 
-    if (!['Approved', 'Rejected'].includes(status)) {
+    if (typeof status !== 'string' || !['Approved', 'Rejected'].includes(status)) {
       return res.status(400).json({ message: 'Status must be Approved or Rejected.' });
     }
 
@@ -143,11 +174,16 @@ exports.respondToP2PRequest = async (req, res) => {
       return res.status(404).json({ message: 'Request not found or not directed to your account.' });
     }
 
+    if (request.status !== 'Pending') {
+      return res.status(400).json({ message: 'This request has already been processed.' });
+    }
+
     request.status = status;
     await request.save();
 
     return res.status(200).json({ message: `Request ${status.toLowerCase()} successfully.`, request });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Respond to request error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };

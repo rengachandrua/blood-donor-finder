@@ -1,10 +1,11 @@
 const Feedback = require('../models/Feedback');
+const { isNonEmptyString } = require('../utils/validation');
 
 exports.submitFeedback = async (req, res) => {
   try {
-    const { message, rating, name } = req.body;
+    const { message, rating } = req.body;
 
-    if (!message || !message.trim()) {
+    if (!isNonEmptyString(message)) {
       return res.status(400).json({ message: 'Feedback message is required.' });
     }
 
@@ -15,7 +16,7 @@ exports.submitFeedback = async (req, res) => {
 
     const feedback = new Feedback({
       userId: req.user.id,
-      name: (name && name.trim()) || 'Anonymous',
+      name: req.user.name,
       message: message.trim(),
       rating: numericRating,
     });
@@ -23,7 +24,8 @@ exports.submitFeedback = async (req, res) => {
     await feedback.save();
     return res.status(201).json({ message: 'Feedback submitted successfully.', feedback });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Submit feedback error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -34,6 +36,7 @@ exports.getAllFeedback = async (req, res) => {
       .sort({ createdAt: -1 });
     return res.status(200).json(feedback);
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Get all feedback error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };

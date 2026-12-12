@@ -3,10 +3,10 @@ const readline = require('readline');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const connectDB = require('../config/db');
+const { validateEnv } = require('../config/env');
+const { BLOOD_GROUPS, EMAIL_REGEX } = require('../config/constants');
+const { isNonEmptyString, validatePassword } = require('../utils/validation');
 const User = require('../models/User');
-
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const ask = (rl, question, defaultValue = '') =>
   new Promise((resolve) => {
@@ -66,18 +66,19 @@ const createAdmin = async () => {
 
     const password = process.env.ADMIN_PASSWORD || (await askHidden('Admin Password (min 6 chars)'));
 
-    if (!name || !email || !password || !phone || !city) {
+    if (!isNonEmptyString(name) || !isNonEmptyString(email) || !isNonEmptyString(phone) || !isNonEmptyString(city)) {
       console.error('Error: All fields are required.');
       process.exit(1);
     }
 
-    if (!EMAIL_REGEX.test(email)) {
+    if (!EMAIL_REGEX.test(email.trim())) {
       console.error('Error: Please provide a valid email address.');
       process.exit(1);
     }
 
-    if (password.length < 6) {
-      console.error('Error: Password must be at least 6 characters.');
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      console.error(`Error: ${passwordError}`);
       process.exit(1);
     }
 
@@ -86,6 +87,7 @@ const createAdmin = async () => {
       process.exit(1);
     }
 
+    validateEnv();
     await connectDB();
 
     const normalizedEmail = email.toLowerCase().trim();

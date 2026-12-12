@@ -2,8 +2,8 @@ const mongoose = require('mongoose');
 const Donor = require('../models/Donor');
 const User = require('../models/User');
 const BloodRequest = require('../models/BloodRequest');
-
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const { BLOOD_GROUPS } = require('../config/constants');
+const { isNonEmptyString, parseDonationDate } = require('../utils/validation');
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -16,7 +16,13 @@ exports.addDonor = async (req, res) => {
 
     const { name, bloodGroup, phone, address, city, availability, lastDonatedDate } = req.body;
 
-    if (!name || !bloodGroup || !phone || !address || !city) {
+    if (
+      !isNonEmptyString(name) ||
+      !isNonEmptyString(bloodGroup) ||
+      !isNonEmptyString(phone) ||
+      !isNonEmptyString(address) ||
+      !isNonEmptyString(city)
+    ) {
       return res.status(400).json({ message: 'All required donor fields must be filled.' });
     }
 
@@ -24,8 +30,9 @@ exports.addDonor = async (req, res) => {
       return res.status(400).json({ message: 'Invalid blood group.' });
     }
 
-    if (lastDonatedDate && new Date(lastDonatedDate) > new Date()) {
-      return res.status(400).json({ message: 'Last donation date cannot be in the future.' });
+    const dateCheck = parseDonationDate(lastDonatedDate);
+    if (!dateCheck.valid) {
+      return res.status(400).json({ message: dateCheck.message });
     }
 
     const newDonor = new Donor({
@@ -36,13 +43,14 @@ exports.addDonor = async (req, res) => {
       address: address.trim(),
       city: city.trim(),
       availability: availability !== undefined ? Boolean(availability) : true,
-      lastDonatedDate: lastDonatedDate || null,
+      lastDonatedDate: dateCheck.date,
     });
 
     await newDonor.save();
     return res.status(201).json({ message: 'Donor application submitted successfully.', donor: newDonor });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Add donor error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -51,20 +59,23 @@ exports.searchDonors = async (req, res) => {
     const { bloodGroup, city } = req.query;
     const query = { status: 'approved', isActive: true, availability: true };
 
-    if (bloodGroup && bloodGroup !== 'All') {
-      if (!BLOOD_GROUPS.includes(bloodGroup)) {
+    if (bloodGroup !== undefined && bloodGroup !== '' && bloodGroup !== 'All') {
+      if (typeof bloodGroup !== 'string' || !BLOOD_GROUPS.includes(bloodGroup)) {
         return res.status(400).json({ message: 'Invalid blood group filter.' });
       }
       query.bloodGroup = bloodGroup;
     }
 
-    if (city && city.trim()) {
+    if (typeof city === 'string' && city.trim()) {
       query.city = new RegExp(escapeRegex(city.trim()), 'i');
     }
 
-    const donors = await Donor.find(query).sort({ createdAt: -1 });
+    // Explicitly exclude private contact fields from database query
+    const donors = await Donor.find(query)
+      .select('userId name bloodGroup city availability lastDonatedDate status isActive createdAt')
+      .sort({ createdAt: -1 });
 
-    // Standard 3-month minimum interval between whole blood donations
+    // Preliminary 3-month interval indicator based on user-reported dates (not medical clearance)
     const threeMonthsAgo = new Date();
     threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
 
@@ -73,16 +84,13 @@ exports.searchDonors = async (req, res) => {
       donorObj.isEligible = !(
         donor.lastDonatedDate && new Date(donor.lastDonatedDate) > threeMonthsAgo
       );
-
-      // Hide private contact details in search results until a request is accepted
-      delete donorObj.phone;
-      delete donorObj.address;
       return donorObj;
     });
 
     return res.status(200).json(safeDonors);
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Search donors error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -102,7 +110,8 @@ exports.approveDonor = async (req, res) => {
     }
     return res.status(200).json({ message: 'Donor approved.', donor });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Approve donor error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -122,7 +131,8 @@ exports.rejectDonor = async (req, res) => {
     }
     return res.status(200).json({ message: 'Donor rejected.', donor });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Reject donor error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -131,7 +141,8 @@ exports.getAllDonors = async (req, res) => {
     const donors = await Donor.find({}).sort({ createdAt: -1 });
     return res.status(200).json(donors);
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Get all donors error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -147,7 +158,8 @@ exports.deleteDonor = async (req, res) => {
     }
     return res.status(200).json({ message: 'Donor deleted successfully.' });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Delete donor error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -157,13 +169,18 @@ exports.updateDonorProfile = async (req, res) => {
     const updates = {};
 
     if (availability !== undefined) {
-      updates.availability = Boolean(availability);
-    }
-    if (lastDonatedDate !== undefined) {
-      if (lastDonatedDate && new Date(lastDonatedDate) > new Date()) {
-        return res.status(400).json({ message: 'Last donation date cannot be in the future.' });
+      if (typeof availability !== 'boolean') {
+        return res.status(400).json({ message: 'Availability must be a boolean.' });
       }
-      updates.lastDonatedDate = lastDonatedDate || null;
+      updates.availability = availability;
+    }
+
+    if (lastDonatedDate !== undefined) {
+      const dateCheck = parseDonationDate(lastDonatedDate);
+      if (!dateCheck.valid) {
+        return res.status(400).json({ message: dateCheck.message });
+      }
+      updates.lastDonatedDate = dateCheck.date;
     }
 
     const donor = await Donor.findOneAndUpdate(
@@ -176,7 +193,8 @@ exports.updateDonorProfile = async (req, res) => {
     }
     return res.status(200).json({ message: 'Donor profile updated.', donor });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Update donor profile error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -188,7 +206,8 @@ exports.getMyProfile = async (req, res) => {
     }
     return res.status(200).json(donor);
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Get my donor profile error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };
 
@@ -202,6 +221,7 @@ exports.getStats = async (req, res) => {
 
     return res.status(200).json({ totalUsers, totalDonors, totalRequests });
   } catch (error) {
-    return res.status(500).json({ message: 'Server error', error: error.message });
+    console.error('Get stats error:', error.message);
+    return res.status(500).json({ message: 'Internal server error.' });
   }
 };

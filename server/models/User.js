@@ -1,6 +1,5 @@
 const mongoose = require('mongoose');
-
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const { BLOOD_GROUPS, USER_ROLES } = require('../config/constants');
 
 const userSchema = new mongoose.Schema(
   {
@@ -10,7 +9,7 @@ const userSchema = new mongoose.Schema(
     phone: { type: String, required: true, trim: true },
     bloodGroup: { type: String, required: true, enum: BLOOD_GROUPS },
     city: { type: String, required: true, trim: true },
-    role: { type: String, enum: ['user', 'admin'], default: 'user' },
+    role: { type: String, enum: USER_ROLES, default: 'user' },
   },
   { timestamps: true }
 );
